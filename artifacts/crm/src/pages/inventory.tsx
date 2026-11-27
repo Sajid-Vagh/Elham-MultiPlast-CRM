@@ -18,7 +18,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useActiveUnits } from "@/lib/use-active-units";
 import { parseNotesText } from "@/lib/parse-notes";
-import { Package, Plus, Check, Trash2, RotateCcw, History, Upload, Bold, Highlighter, Eraser, Loader2, Search } from "lucide-react";
+import { Package, Plus, Check, Trash2, RotateCcw, History, Upload, Download, Bold, Highlighter, Eraser, Loader2, Search } from "lucide-react";
 import * as XLSX from "xlsx";
 
 type ServerRow = {
@@ -598,6 +598,40 @@ export default function Inventory() {
     bulkSave.mutate({ unitName: unitForRow, items });
   }, [importData, bulkSave, getWriteUnit, toast]);
 
+  // ─── Excel Export ───
+  const handleExportExcel = useCallback(() => {
+    const exportData = rows.map((row, idx) => ({
+      "No.": idx + 1,
+      "Product Name": row.productName || "",
+      "Size": row.size || "",
+      "Colour": row.bottleColor || "",
+      "Weight": row.weight || "",
+      "Stock": Number(row.stock) || 0,
+      "Client Order": Number(row.clientOrder) || 0,
+      "Additional Qty": calcAdditionalQty(row),
+    }));
+    const ws = XLSX.utils.json_to_sheet(exportData, {
+      header: ["No.", "Product Name", "Size", "Colour", "Weight", "Stock", "Client Order", "Additional Qty"],
+    });
+    // Set column widths for readability
+    ws["!cols"] = [
+      { wch: 6 },   // No.
+      { wch: 36 },  // Product Name
+      { wch: 14 },  // Size
+      { wch: 14 },  // Colour
+      { wch: 12 },  // Weight
+      { wch: 12 },  // Stock
+      { wch: 14 },  // Client Order
+      { wch: 16 },  // Additional Qty
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Inventory");
+    const unitLabel = effectiveUnit && effectiveUnit !== "all" ? `_${effectiveUnit}` : "";
+    const dateStr = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `Inventory${unitLabel}_${dateStr}.xlsx`);
+    toast({ title: `Exported ${exportData.length} rows` });
+  }, [rows, effectiveUnit, toast]);
+
   // ─── Logs dialog ───
   const [logsOpen, setLogsOpen] = useState(false);
   const [logsProductName, setLogsProductName] = useState<string | null>(null);
@@ -667,6 +701,9 @@ export default function Inventory() {
               <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground" />
             )}
           </div>
+          <Button size="sm" variant="outline" onClick={handleExportExcel} disabled={rows.length === 0}>
+            <Download className="h-4 w-4 mr-1" /> Export Excel
+          </Button>
           {canEdit && (
             <>
               <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
