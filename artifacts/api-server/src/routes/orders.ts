@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, ordersTable, orderItemsTable, usersTable, contactsTable, orderTimelineTable, orderRevisionsTable, proformaInvoicesTable, notificationsTable } from "@workspace/db";
+import { db, ordersTable, orderItemsTable, usersTable, contactsTable, orderTimelineTable, orderRevisionsTable, proformaInvoicesTable, notificationsTable, productionOrdersTable } from "@workspace/db";
 import { eq, and, or, ilike, desc, sql, inArray, gte, lte, isNull, getTableColumns } from "drizzle-orm";
 import { getUserFromRequest } from "./auth";
 import { createNotification } from "./notifications";
@@ -247,6 +247,34 @@ router.get("/orders/global", async (req, res) => {
     // Status filters
     if (status && status !== "All") conditions.push(eq(ordersTable.status, status));
 
+    // Latest production order linked via dealId — used both for Delivered Date
+    // filtering and for surfacing production/dispatch status on each order row.
+    const latestPo = db
+      .select({
+        id: productionOrdersTable.id,
+        status: productionOrdersTable.status,
+        dispatchStatus: productionOrdersTable.dispatchStatus,
+        transportName: productionOrdersTable.transportName,
+        transportDetails: productionOrdersTable.transportDetails,
+        deliveredAt: productionOrdersTable.deliveredAt,
+        dispatchCompletedAt: productionOrdersTable.dispatchCompletedAt,
+        updatedAt: productionOrdersTable.updatedAt,
+      })
+      .from(productionOrdersTable)
+      .where(eq(productionOrdersTable.dealId, ordersTable.dealId))
+      .orderBy(desc(productionOrdersTable.createdAt))
+      .limit(1)
+      .as("po_latest");
+
+    // For Delivered orders, evaluate date filters against the Delivered timestamp
+    // (with safe fallback for legacy rows lacking delivered_at). Non-delivered
+    // orders continue using their original Order Date (orders.created_at).
+    const effectiveFilterDate = sql<Date>`CASE
+      WHEN ${latestPo.dispatchStatus} = 'Delivered' OR ${ordersTable.status} = 'Delivered'
+      THEN COALESCE(${latestPo.deliveredAt}, ${latestPo.dispatchCompletedAt}, ${latestPo.updatedAt}, ${ordersTable.updatedAt})
+      ELSE ${ordersTable.createdAt}
+    END`;
+
     // Date presets — all boundaries are resolved in the business timezone
     // (Asia/Kolkata) and converted to UTC instants, so the results are correct
     // regardless of the API server's own timezone.
@@ -261,8 +289,8 @@ router.get("/orders/global", async (req, res) => {
         case "yesterday": {
           const y = shiftDaysInBusinessTz(now, -1);
           presetStart = y;
-          conditions.push(gte(ordersTable.createdAt, y));
-          conditions.push(lte(ordersTable.createdAt, todayStart));
+          conditions.push(gte(effectiveFilterDate, y));
+          conditions.push(lte(effectiveFilterDate, todayStart));
           break;
         }
         case "this-week": {
@@ -277,13 +305,13 @@ router.get("/orders/global", async (req, res) => {
         }
       }
       if (presetStart && datePreset !== "yesterday") {
-        conditions.push(gte(ordersTable.createdAt, presetStart));
+        conditions.push(gte(effectiveFilterDate, presetStart));
       }
     } else if (startDate) {
-      conditions.push(gte(ordersTable.createdAt, parseStartDate(startDate)));
+      conditions.push(gte(effectiveFilterDate, parseStartDate(startDate)));
     }
     if (endDate) {
-      conditions.push(lte(ordersTable.createdAt, parseEndDate(endDate)));
+      conditions.push(lte(effectiveFilterDate, parseEndDate(endDate)));
     }
 
     // Owner filters
@@ -299,16 +327,17 @@ router.get("/orders/global", async (req, res) => {
     }
     if (productionUnit && productionUnit !== "All") conditions.push(eq(ordersTable.productionUnit, productionUnit));
 
-    // Dispatch status filter — dispatch status lives on the production order
+    // Dispatch status filter — dispatch status lives on the latest production order
     // (production_orders.dispatch_status), linked to the order via dealId.
     if (dispatchStatus && dispatchStatus !== "All" && dispatchStatus !== "all") {
-      conditions.push(
-        sql`EXISTS (
-          SELECT 1 FROM production_orders po
-          WHERE po.deal_id = ${ordersTable.dealId}
-            AND po.dispatch_status = ${dispatchStatus}
-        )`
-      );
+      if (dispatchStatus === "Delivered") {
+        conditions.push(or(
+          eq(latestPo.dispatchStatus, "Delivered"),
+          eq(ordersTable.status, "Delivered"),
+        )!);
+      } else {
+        conditions.push(eq(latestPo.dispatchStatus, dispatchStatus));
+      }
     }
 
     // Customer search
@@ -354,7 +383,11 @@ router.get("/orders/global", async (req, res) => {
     const limitNum = Math.min(100, Math.max(1, Number(limit)));
     const offset = (pageNum - 1) * limitNum;
 
-    const [countResult] = await db.select({ count: sql<number>`count(*)::int` }).from(ordersTable).where(and(...conditions));
+    const [countResult] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(ordersTable)
+      .leftJoinLateral(latestPo, sql`true`)
+      .where(and(...conditions));
 
     // Latest active Proforma Invoice linked via the deal. The orders and
     // proforma_invoices tables both reference deals (orders.deal_id and
@@ -379,15 +412,26 @@ router.get("/orders/global", async (req, res) => {
       .limit(1)
       .as("pi_latest");
 
+    const hasDateFilter = Boolean((datePreset && datePreset !== "all") || startDate || endDate);
+
     const orders = await db
       .select({
         ...getTableColumns(ordersTable),
         piTradeName: latestPi.tradeName,
+        poId: latestPo.id,
+        poStatus: latestPo.status,
+        poDispatchStatus: latestPo.dispatchStatus,
+        poTransportName: latestPo.transportName,
+        poTransportDetails: latestPo.transportDetails,
+        poDeliveredAt: latestPo.deliveredAt,
+        poDispatchCompletedAt: latestPo.dispatchCompletedAt,
+        poUpdatedAt: latestPo.updatedAt,
       })
       .from(ordersTable)
       .leftJoinLateral(latestPi, sql`true`)
+      .leftJoinLateral(latestPo, sql`true`)
       .where(and(...conditions))
-      .orderBy(desc(ordersTable.createdAt))
+      .orderBy(hasDateFilter ? desc(effectiveFilterDate) : desc(ordersTable.createdAt))
       .limit(limitNum)
       .offset(offset);
 
@@ -412,26 +456,15 @@ router.get("/orders/global", async (req, res) => {
 
       const safe = (u: any) => u ? (({ passwordHash: _, ...rest }) => rest)(u) : null;
 
-      // Get production order status, dispatch status and transport details
-      let productionStatus = null;
-      let dispatchStatusVal = null;
-      let transportName = null;
-      let transportDetails = null;
-      let prodOrderId: number | null = null;
-      try {
-        const { productionOrdersTable } = await import("@workspace/db");
-        const [prodOrder] = await db.select().from(productionOrdersTable)
-          .where(eq(productionOrdersTable.dealId, order.dealId))
-          .orderBy(desc(productionOrdersTable.createdAt))
-          .limit(1);
-        if (prodOrder) {
-          prodOrderId = prodOrder.id;
-          productionStatus = prodOrder.status;
-          dispatchStatusVal = prodOrder.dispatchStatus;
-          transportName = prodOrder.transportName;
-          transportDetails = prodOrder.transportDetails;
-        }
-      } catch { /* production_orders may not exist */ }
+      const prodOrderId: number | null = order.poId ?? null;
+      const productionStatus = order.poStatus ?? null;
+      const dispatchStatusVal = order.poDispatchStatus ?? (order.status === "Delivered" ? "Delivered" : null);
+      const transportName = order.poTransportName ?? null;
+      const transportDetails = order.poTransportDetails ?? null;
+      const isDeliveredOrder = dispatchStatusVal === "Delivered" || order.status === "Delivered";
+      const deliveredAt = isDeliveredOrder
+        ? (order.poDeliveredAt || order.poDispatchCompletedAt || order.poUpdatedAt || order.updatedAt || null)
+        : null;
 
       const totalQuantity = items.reduce((sum, i) => sum + Number(i.quantity || 0), 0);
       // Sales users hold `/orders/{id}` links; Production/Support/Admin hold
@@ -455,6 +488,7 @@ router.get("/orders/global", async (req, res) => {
         status: order.status,
         grandTotal: order.grandTotal,
         createdAt: order.createdAt,
+        deliveredAt,
         productionUnit: order.productionUnit,
         isRepeatOrder: order.isRepeatOrder,
         salesOwner: safe(salesOwner),

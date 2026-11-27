@@ -161,10 +161,11 @@ export default function OrdersList() {
     }
     if (productionUnitFilter !== "All") params.set("productionUnit", productionUnitFilter);
     if (ownerFilter) params.set("ownerId", ownerFilter);
+    if (DISPATCH_STATUSES.includes(statusFilter)) params.set("dispatchStatus", statusFilter);
     params.set("page", String(page));
     params.set("limit", String(PAGE_LIMIT));
     return params;
-  }, [search, datePreset, customStartDate, customEndDate, productionUnitFilter, ownerFilter, dateFilter]);
+  }, [search, datePreset, customStartDate, customEndDate, productionUnitFilter, ownerFilter, statusFilter, dateFilter]);
 
   const {
     data,
@@ -175,7 +176,7 @@ export default function OrdersList() {
     refetch,
     isRefetching,
   } = useInfiniteQuery<{ data: OrderRow[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>({
-    queryKey: ["orders-global-infinite", search, dateFilter.preset, dateFilter.startDate, dateFilter.endDate, productionUnitFilter, ownerFilter],
+    queryKey: ["orders-global-infinite", search, dateFilter.preset, dateFilter.startDate, dateFilter.endDate, productionUnitFilter, ownerFilter, statusFilter],
     queryFn: ({ pageParam = 1 }) =>
       customFetch(`/orders/global?${buildParams(pageParam as number).toString()}`),
     getNextPageParam: (lastPage) => {
