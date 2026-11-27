@@ -54,18 +54,21 @@ function zonedDateTimeToUtc(
   return new Date(probe - timeZoneOffsetMs(probe, tz));
 }
 
-export function datePartsInBusinessTz(now: Date): { year: number; month: number; day: number } {
+export function datePartsInBusinessTz(now: Date): { year: number; month: number; day: number; weekday: number } {
   const dtf = new Intl.DateTimeFormat("en-US", {
     timeZone: BUSINESS_TZ,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    weekday: "short",
   });
   const map: Record<string, string> = {};
   for (const part of dtf.formatToParts(now)) {
     if (part.type !== "literal") map[part.type] = part.value;
   }
-  return { year: Number(map.year), month: Number(map.month), day: Number(map.day) };
+  // Weekday as 0=Sunday..6=Saturday (Sunday-start business week)
+  const wdMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return { year: Number(map.year), month: Number(map.month), day: Number(map.day), weekday: wdMap[map.weekday] ?? 0 };
 }
 
 /** UTC instant of 00:00:00.000 of "today" in the business timezone. */

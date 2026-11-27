@@ -266,8 +266,8 @@ router.get("/orders/global", async (req, res) => {
           break;
         }
         case "this-week": {
-          const { day } = datePartsInBusinessTz(now); // 0 = Sunday
-          presetStart = shiftDaysInBusinessTz(now, -day);
+          const { weekday } = datePartsInBusinessTz(now); // 0 = Sunday
+          presetStart = shiftDaysInBusinessTz(now, -weekday);
           break;
         }
         case "this-month": {
