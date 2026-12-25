@@ -72,7 +72,7 @@ export default function CategoriesPage() {
   const ownerFilter = globalOwner || "All";
   const setOwnerFilter = (v: string) => setGlobalOwner(v === "All" ? "" : v);
   const { data: users } = useListUsers();
-  const ownerUsers = users?.filter(u => u.role === "admin" || u.role === "sales" || u.role === "production_and_support");
+  const ownerUsers = users;
 
   useEffect(() => {
     const params = new URLSearchParams();
