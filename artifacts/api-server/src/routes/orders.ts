@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, ordersTable, orderItemsTable, usersTable, contactsTable, orderTimelineTable, orderRevisionsTable, proformaInvoicesTable, notificationsTable, productionOrdersTable } from "@workspace/db";
-import { eq, and, or, ilike, desc, sql, inArray, gte, lte, isNull, getTableColumns } from "drizzle-orm";
+import { eq, ne, and, or, ilike, desc, sql, inArray, gte, lte, isNull, getTableColumns } from "drizzle-orm";
 import { getUserFromRequest } from "./auth";
 import { createNotification } from "./notifications";
 import { generateId } from "../lib/id-generator";
@@ -143,7 +143,13 @@ router.get("/orders", async (req, res) => {
       )!);
     }
 
-    if (status && status !== "All") conditions.push(eq(ordersTable.status, status));
+    if (status && status !== "All") {
+      if (status.toLowerCase() === "received") {
+        conditions.push(ne(ordersTable.status, "Cancelled"));
+      } else {
+        conditions.push(eq(ordersTable.status, status));
+      }
+    }
     if (source) conditions.push(eq(ordersTable.source, source));
     if (salesOwnerId && user.role === "admin") conditions.push(eq(ordersTable.salesOwnerId, Number(salesOwnerId)));
     if (search) {
@@ -244,8 +250,15 @@ router.get("/orders/global", async (req, res) => {
       )!);
     }
 
+    const isReceivedFilter = status?.toLowerCase() === "received";
+
     // Status filters
-    if (status && status !== "All") conditions.push(eq(ordersTable.status, status));
+    if (status && status !== "All" && !isReceivedFilter) {
+      conditions.push(eq(ordersTable.status, status));
+    }
+    if (isReceivedFilter) {
+      conditions.push(ne(ordersTable.status, "Cancelled"));
+    }
 
     // Latest production order linked via dealId — used both for Delivered Date
     // filtering and for surfacing production/dispatch status on each order row.
@@ -266,14 +279,21 @@ router.get("/orders/global", async (req, res) => {
       .limit(1)
       .as("po_latest");
 
+    if (isReceivedFilter) {
+      conditions.push(or(isNull(latestPo.status), ne(latestPo.status, "Cancelled"))!);
+    }
+
     // For Delivered orders, evaluate date filters against the Delivered timestamp
     // (with safe fallback for legacy rows lacking delivered_at). Non-delivered
-    // orders continue using their original Order Date (orders.created_at).
-    const effectiveFilterDate = sql<Date>`CASE
-      WHEN ${latestPo.dispatchStatus} = 'Delivered' OR ${ordersTable.status} = 'Delivered'
-      THEN COALESCE(${latestPo.deliveredAt}, ${latestPo.dispatchCompletedAt}, ${latestPo.updatedAt}, ${ordersTable.updatedAt})
-      ELSE ${ordersTable.createdAt}
-    END`;
+    // orders — and all orders when status="received" — use their original
+    // Order Date (orders.created_at).
+    const effectiveFilterDate = isReceivedFilter
+      ? sql<Date>`${ordersTable.createdAt}`
+      : sql<Date>`CASE
+          WHEN ${latestPo.dispatchStatus} = 'Delivered' OR ${ordersTable.status} = 'Delivered'
+          THEN COALESCE(${latestPo.deliveredAt}, ${latestPo.dispatchCompletedAt}, ${latestPo.updatedAt}, ${ordersTable.updatedAt})
+          ELSE ${ordersTable.createdAt}
+        END`;
 
     // Date presets — all boundaries are resolved in the business timezone
     // (Asia/Kolkata) and converted to UTC instants, so the results are correct
