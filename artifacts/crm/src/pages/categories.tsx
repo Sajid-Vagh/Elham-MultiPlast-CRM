@@ -198,7 +198,7 @@ export default function CategoriesPage() {
     const myClientHeaders = [
       "Products Purchased", "Bottle Type", "Bottle Size",
       "Monthly Requirement", "Last Order Date", "Payment Terms", "Customer Since",
-      "Days Since Last Order"
+      "Days Since Last Order Delivered"
     ];
 
     let headers = [...baseHeaders];
@@ -207,7 +207,7 @@ export default function CategoriesPage() {
     } else if (isMyClient) {
       headers.push(...myClientHeaders);
     } else if (isRetentionView) {
-      headers.push("Days Since Last Order");
+      headers.push("Days Since Last Order Delivered");
     }
 
     const rows = contacts.map((c: any) => {
@@ -293,9 +293,9 @@ export default function CategoriesPage() {
         const paymentTerms = "";
         const customerSince = c.customerSince || "";
 
-        row.push(productsPurchased, bottleTypes, bottleSizes, monthlyRequirement, lastOrderDate, paymentTerms, customerSince, c.daysSinceLastOrder ?? "-");
+        row.push(productsPurchased, bottleTypes, bottleSizes, monthlyRequirement, lastOrderDate, paymentTerms, customerSince, c.daysSinceLastOrderDelivered ?? c.daysSinceLastOrder ?? "-");
       } else if (isRetentionView) {
-        row.push(c.daysSinceLastOrder ?? "-");
+        row.push(c.daysSinceLastOrderDelivered ?? c.daysSinceLastOrder ?? "-");
       }
 
       return row.map(toCell);
@@ -453,7 +453,7 @@ export default function CategoriesPage() {
                     <TableHead>Latest Deal Stage</TableHead>
                     <TableHead>Lead Lost Reason</TableHead>
                     <TableHead>Lost Reason</TableHead>
-                    {showRetentionColumn && <TableHead>Days Since Last Order</TableHead>}
+                    {showRetentionColumn && <TableHead>Days Since Last Order Delivered</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -464,7 +464,10 @@ export default function CategoriesPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    paginatedContacts.map((c) => (
+                    paginatedContacts.map((c) => {
+                      const daysDelivered = c.daysSinceLastOrderDelivered ?? c.daysSinceLastOrder;
+                      const isOverdue = showRetentionColumn && Boolean(c.isOrderOverdue ?? (daysDelivered != null && daysDelivered > 30));
+                      return (
                       <TableRow key={c.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setLocation(`/leads/${c.id}`)}>
                         <TableCell onClick={(e) => e.stopPropagation()}>
                           <Checkbox
@@ -472,8 +475,8 @@ export default function CategoriesPage() {
                             onCheckedChange={() => toggleSelect(c.id)}
                           />
                         </TableCell>
-                        <TableCell className="font-medium">{customerLabel(c.name, c.customerCode)}</TableCell>
-                        <TableCell>{c.companyName || "-"}</TableCell>
+                        <TableCell className={`font-medium ${isOverdue ? "text-red-600" : ""}`}>{customerLabel(c.name, c.customerCode)}</TableCell>
+                        <TableCell className={isOverdue ? "text-red-600 font-medium" : ""}>{c.companyName || "-"}</TableCell>
                         <TableCell>{c.mobile}</TableCell>
                         <TableCell>{c.city || "-"}</TableCell>
                         <TableCell>{c.unit || PENDING_UNIT_ASSIGNMENT}</TableCell>
@@ -495,15 +498,16 @@ export default function CategoriesPage() {
                         </TableCell>
                         {showRetentionColumn && (
                           <TableCell>
-                            {c.daysSinceLastOrder != null ? (
-                              <span className={c.daysSinceLastOrder > 60 ? "text-red-600 font-bold" : ""}>
-                                {c.daysSinceLastOrder}
+                            {daysDelivered != null ? (
+                              <span className={isOverdue ? "text-red-600 font-bold" : ""}>
+                                {daysDelivered}
                               </span>
                             ) : "-"}
                           </TableCell>
                         )}
                       </TableRow>
-                    ))
+                      );
+                    })
                   )}
                 </TableBody>
               </Table>

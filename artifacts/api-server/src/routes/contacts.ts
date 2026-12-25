@@ -14,6 +14,7 @@ import { contactMobileListMatches } from "../lib/mobile-list";
 import { normalizeStateCity } from "../utils/geoMapping";
 import { generateUnknownName } from "../lib/auto-name";
 import { emitEnquiryCreated, emitEnquiryUpdated, emitEnquiryAssigned, emitEnquiryDeleted } from "../lib/socket";
+import { computeOrderRetentionForContacts } from "../lib/retention-service";
 
 const router: IRouter = Router();
 
@@ -303,12 +304,18 @@ router.get("/contacts", async (req, res) => {
       }
     }
 
+    const clientContactIds = contacts
+      .filter(c => c.category === "My Client" || c.isMyClient === true)
+      .map(c => c.id);
+    const retentionMap = await computeOrderRetentionForContacts(clientContactIds);
+
     const enriched = contacts.map(c => {
       // Role-based read state (migration 082): admin sees dot from isReadByAdmin,
       // salesperson from isReadByAssignee. Legacy fallback for pre-migration rows.
       const isRead = user.role === "admin"
         ? c.isReadByAdmin || (c.isRead === true && !c.isReadByAdmin && !c.isReadByAssignee)
         : c.isReadByAssignee || (c.isRead === true && !c.isReadByAdmin && !c.isReadByAssignee);
+      const retention = retentionMap.get(c.id);
       return {
         ...c,
         salesOwner: userMap.get(c.salesOwnerId) ?? null,
@@ -316,6 +323,8 @@ router.get("/contacts", async (req, res) => {
         isRepeatEnquiry: c.isRepeatEnquiry === true && !isRead,
         hasDeals: contactIdsWithDeals.has(c.id),
         leadLostReason: latestCategoryHistoryByContact.get(c.id)?.reason || null,
+        daysSinceLastOrderDelivered: retention?.daysSinceLastOrderDelivered ?? null,
+        isOrderOverdue: retention?.isOrderOverdue ?? false,
       };
     });
     // Debug: log unit values for every contact returned

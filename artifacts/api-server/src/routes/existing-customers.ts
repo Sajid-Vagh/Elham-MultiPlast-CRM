@@ -154,7 +154,7 @@ async function refreshExistingCustomerStats(contactId: number) {
   else if (currentDispatchStatus) status = "Dispatch Pending";
   else if (totalOrders > 1 && lastOrder) {
     const daysSinceLast = Math.floor((Date.now() - new Date(lastOrder.createdAt).getTime()) / (1000 * 60 * 60 * 24));
-    if (daysSinceLast > 60) status = "Repeat Order Due";
+    if (daysSinceLast > 30) status = "Repeat Order Due";
   }
   if (!ec.isActive) status = "Inactive";
 
