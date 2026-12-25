@@ -7,7 +7,7 @@ import { getAccessibleUnits } from "../lib/unit-filter";
 import { PENDING_UNIT_ASSIGNMENT } from "../lib/unit-constants";
 import { parseEndDate } from "../lib/parse-end-date";
 import { normalizeProfilePhotoUrl } from "../lib/storage";
-import { daysSinceLastOrderOfDeals } from "../lib/retention-service";
+import { computeOrderRetentionForContacts } from "../lib/retention-service";
 import { logDealStageActivity } from "../lib/activity-logger";
 import { deactivateActivePis } from "../lib/proforma-service";
 import { emitEnquiryUpdated, emitDealUpdated } from "../lib/socket";
@@ -258,17 +258,25 @@ router.get("/categories/:category/contacts", async (req, res) => {
       }
     }
 
+    const showRetention = isExistingClient || category === "My Client";
+    const retentionMap = showRetention
+      ? await computeOrderRetentionForContacts(contactIds)
+      : new Map();
+
     res.json(contacts.map(c => {
       const { dealStage, sortedDeals } = sortDealsByRecent(dealsByContact.get(c.id) ?? []);
       // "My Client" is the DB category behind both "My Client" and "Existing Client" views
-      const showRetention = isExistingClient || category === "My Client";
       const latestCatHistory = latestCategoryHistoryByContact.get(c.id);
+      const retention = showRetention ? retentionMap.get(c.id) : undefined;
+      const daysSinceLastOrderDelivered = showRetention ? (retention?.daysSinceLastOrderDelivered ?? null) : null;
       return {
         ...c,
         salesOwner: userMap.get(c.salesOwnerId) ?? null,
         dealStage,
         leadLostReason: latestCatHistory?.reason || null,
-        daysSinceLastOrder: showRetention ? daysSinceLastOrderOfDeals(dealsByContact.get(c.id) ?? []) : null,
+        daysSinceLastOrderDelivered,
+        daysSinceLastOrder: daysSinceLastOrderDelivered,
+        isOrderOverdue: showRetention ? (retention?.isOrderOverdue ?? false) : false,
         deals: sortedDeals.map(d => ({
           ...d,
           products: (dealProductsByDeal.get(d.id) ?? []).map(dp => ({

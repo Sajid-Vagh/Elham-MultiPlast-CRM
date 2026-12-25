@@ -679,13 +679,15 @@ export default function Leads() {
                       <Link
                         href={`/leads/${contact.id}`}
                         onClick={() => { saveLeadsScrollPosition(); markLeadAsRead(contact.id); }}
-                        className="hover:underline text-primary"
+                        className={`hover:underline ${(contact.category === "My Client" || contact.category === "Existing Client") && (contact as any).isOrderOverdue ? "text-red-600 font-medium" : "text-primary"}`}
                       >
                         {contact.name?.trim() || "Unknown"}
                       </Link>
                       {contact.customerCode && <span className="ml-1.5 text-[10px] text-muted-foreground font-mono">({contact.customerCode})</span>}
                     </TableCell>
-                    <TableCell>{contact.companyName || "-"}</TableCell>
+                    <TableCell className={(contact.category === "My Client" || contact.category === "Existing Client") && (contact as any).isOrderOverdue ? "text-red-600 font-medium" : ""}>
+                      {contact.companyName || "-"}
+                    </TableCell>
                     <TableCell>
                       <LeadFlagCell leadId={contact.id} value={leadFlags[String(contact.id)] || ""} onSave={setLeadFlag} />
                     </TableCell>
