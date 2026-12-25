@@ -50,6 +50,16 @@ export function getRemainingAttempts(
 }
 
 /**
+ * Get remaining time in milliseconds before the rate limit window resets for a key.
+ */
+export function getRateLimitRetryAfterMs(key: string): number {
+  const now = Date.now();
+  const entry = store.get(key);
+  if (!entry || entry.resetAt <= now) return 0;
+  return entry.resetAt - now;
+}
+
+/**
  * Reset rate limit for a key (e.g. after successful login).
  */
 export function resetRateLimit(key: string): void {

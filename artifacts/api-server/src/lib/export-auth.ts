@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { usersTable } from "@workspace/db";
 import { logger } from "./logger";
-import { rateLimit } from "./rate-limiter";
+import { rateLimit, getRateLimitRetryAfterMs } from "./rate-limiter";
 import { sendExportOtpEmail } from "./email";
 import { logSecurityEvent } from "./security-audit";
 
@@ -10,7 +10,7 @@ import { logSecurityEvent } from "./security-audit";
 const EXPORT_OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const EXPORT_TOKEN_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const EXPORT_OTP_MAX_ATTEMPTS = 5;
-const EXPORT_OTP_SEND_RATE_LIMIT_MAX = 5;
+const EXPORT_OTP_SEND_RATE_LIMIT_MAX = 10;
 const EXPORT_OTP_SEND_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const EXPORT_OTP_VERIFY_RATE_LIMIT_MAX = 10;
 const EXPORT_OTP_VERIFY_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
@@ -116,10 +116,12 @@ export async function requestExportOtp(
       changedBy: user.id,
       ipAddress: ip,
     });
+    const retryAfterMs = getRateLimitRetryAfterMs(rateLimitKey);
+    const minutesLeft = Math.max(1, Math.ceil(retryAfterMs / 60000));
     return {
       success: false,
       status: 429,
-      error: "Too many OTP requests. Please try again later.",
+      error: `Too many OTP requests. Please try again in ${minutesLeft} minute${minutesLeft === 1 ? "" : "s"}.`,
       message: "Rate limit exceeded",
     };
   }
