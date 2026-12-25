@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import * as XLSX from "xlsx";
 import { useLocation } from "wouter";
 import { useGetMe, useListUsers } from "@workspace/api-client-react";
 import { CATEGORIES, CATEGORY_COLORS } from "@/lib/categories";
@@ -167,18 +168,14 @@ export default function CategoriesPage() {
     }
   };
 
-  const exportCsv = () => {
+  const exportExcel = () => {
     const isCategoryABC = activeCategory && ["Category A", "Category B", "Category C"].includes(activeCategory);
     const isMyClient = activeCategory === "My Client";
     const isRetentionView = isMyClient || activeCategory === "Existing Client";
 
-    const esc = (val: string | number | null | undefined): string => {
+    const toCell = (val: string | number | null | undefined): string | number => {
       if (val == null) return "";
-      const s = String(val);
-      if (s.includes(",") || s.includes("\"") || s.includes("\n") || s.includes("\r")) {
-        return `"${s.replace(/"/g, "\"\"")}"`;
-      }
-      return s;
+      return val;
     };
 
     const fmtDate = (d: string | Date | null | undefined): string => {
@@ -249,8 +246,8 @@ export default function CategoriesPage() {
         const lostDeal = deals.find((d: any) => d.stage === "Lost");
         return lostDeal?.lostReason || "";
       })();
-      const row = [
-        c.name, c.companyName || "", c.mobile, c.city || "", c.unit || "",
+      const row: (string | number | null | undefined)[] = [
+        c.name, c.companyName || "", c.mobile != null ? String(c.mobile) : "", c.city || "", c.unit || "",
         c.category || "",
         c.salesOwner?.name || "", c.dealStage ?? deals[0]?.stage ?? "",
         c.leadLostReason || "",
@@ -301,18 +298,36 @@ export default function CategoriesPage() {
         row.push(c.daysSinceLastOrder ?? "-");
       }
 
-      return row.map(esc);
+      return row.map(toCell);
     });
 
-    const bom = "\uFEFF";
-    const csv = bom + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${activeCategory || "categories"}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+
+    // Ensure Mobile column (index 2) is stored strictly as text so Excel
+    // never formats phone numbers in scientific notation.
+    const mobileColIdx = 2;
+    for (let r = 1; r <= rows.length; r++) {
+      const addr = XLSX.utils.encode_cell({ r, c: mobileColIdx });
+      if (ws[addr]) {
+        ws[addr].t = "s";
+        ws[addr].v = String(ws[addr].v ?? "");
+        ws[addr].z = "@";
+      }
+    }
+
+    // Auto-fit column widths neatly
+    ws["!cols"] = headers.map((header, colIdx) => {
+      const maxLen = Math.max(
+        header.length,
+        ...rows.map((r) => String(r[colIdx] ?? "").length)
+      );
+      return { wch: Math.min(Math.max(maxLen + 2, 10), 45) };
+    });
+
+    const wb = XLSX.utils.book_new();
+    const sheetName = (activeCategory || "Categories").replace(/[:\\/?*\[\]]/g, " ").slice(0, 31) || "Categories";
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    XLSX.writeFile(wb, `${activeCategory || "categories"}.xlsx`);
   };
 
   if (loading) return <div className="p-6">Loading...</div>;
@@ -327,7 +342,7 @@ export default function CategoriesPage() {
           {activeCategory && (
             <>
               {canExport && (
-                <Button variant="outline" size="sm" onClick={exportCsv}>
+                <Button variant="outline" size="sm" onClick={exportExcel}>
                   <Download className="h-4 w-4 mr-1" /> Export
                 </Button>
               )}
