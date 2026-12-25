@@ -16,6 +16,7 @@ import { logActivity, formatTimestamp } from "./activity-logger";
 import { canAccessProduction, type PermissionUser } from "./permission-service";
 import { maskContactForProduction, maskInvoiceForProduction, isProductionOnlyRole } from "./customer-mask";
 import { getFinancialYear } from "./order-id-generator";
+import { datePartsInBusinessTz } from "./date-range";
 
 export function isValidTransition(from: string, to: string): boolean {
   if (from === to) return false;
@@ -1912,7 +1913,8 @@ export async function markDelivered(
   }
 
   const now = new Date();
-  const todayStr = now.toISOString().split("T")[0];
+  const { year: istY, month: istM, day: istD } = datePartsInBusinessTz(now);
+  const todayStr = `${istY}-${String(istM).padStart(2, "0")}-${String(istD).padStart(2, "0")}`;
 
   await db.update(productionOrdersTable).set({
     status: "Completed",

@@ -896,17 +896,16 @@ router.get("/reports/by-time", async (req, res) => {
           break;
         }
         case "this-week": {
-          const day = now.getDay();
-          const diff = now.getDate() - day + (day === 0 ? -6 : 1);
-          presetStart = new Date(now.getFullYear(), now.getMonth(), diff, 0, 0, 0, 0);
+          const day = now.getDay(); // 0 = Sunday
+          presetStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day, 0, 0, 0, 0);
           break;
         }
         case "last-week": {
-          const day = now.getDay();
-          const diff = now.getDate() - day - 6 + (day === 0 ? -6 : 1);
-          const start = new Date(now.getFullYear(), now.getMonth(), diff, 0, 0, 0, 0);
-          const end = new Date(start);
-          end.setDate(end.getDate() + 7);
+          const day = now.getDay(); // 0 = Sunday
+          const thisWeekSunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day, 0, 0, 0, 0);
+          const start = new Date(thisWeekSunday);
+          start.setDate(start.getDate() - 7);
+          const end = new Date(thisWeekSunday);
           conditions.push(gte(ordersTable.createdAt, start));
           conditions.push(lte(ordersTable.createdAt, end));
           break;

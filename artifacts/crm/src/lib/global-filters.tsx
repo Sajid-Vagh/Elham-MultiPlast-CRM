@@ -34,10 +34,10 @@ export function computeRange(preset: string, customStart?: string | null, custom
       return { startDate: fmt(d), endDate: fmt(d) };
     }
     case "this-week":
-      return { startDate: fmt(startOfWeek(now, { weekStartsOn: 1 })), endDate: fmt(endOfWeek(now, { weekStartsOn: 1 })) };
+      return { startDate: fmt(startOfWeek(now, { weekStartsOn: 0 })), endDate: fmt(endOfWeek(now, { weekStartsOn: 0 })) };
     case "last-week": {
-      const ws = startOfWeek(subDays(now, 7), { weekStartsOn: 1 });
-      const we = endOfWeek(subDays(now, 7), { weekStartsOn: 1 });
+      const ws = startOfWeek(subDays(now, 7), { weekStartsOn: 0 });
+      const we = endOfWeek(subDays(now, 7), { weekStartsOn: 0 });
       return { startDate: fmt(ws), endDate: fmt(we) };
     }
     case "this-month":

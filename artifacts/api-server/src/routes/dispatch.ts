@@ -220,7 +220,13 @@ router.patch("/dispatch/:id", async (req, res) => {
       if (existing.productionOrderId) {
         const poStatus = status === "Delivered" ? "Completed" : status === "Dispatched" ? "Ready To Dispatch" : undefined;
         if (poStatus) {
-          await db.update(productionOrdersTable).set({ status: poStatus, updatedBy: user.id, updatedAt: new Date() }).where(eq(productionOrdersTable.id, existing.productionOrderId));
+          const now = new Date();
+          await db.update(productionOrdersTable).set({
+            status: poStatus,
+            ...(status === "Delivered" ? { dispatchStatus: "Delivered", deliveredAt: now, deliveredById: user.id } : {}),
+            updatedBy: user.id,
+            updatedAt: now,
+          }).where(eq(productionOrdersTable.id, existing.productionOrderId));
         }
       }
     }

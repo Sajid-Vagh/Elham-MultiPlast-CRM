@@ -816,9 +816,8 @@ router.get("/production/sheet", async (req, res) => {
       effectiveDateTo = localDate(d);
     } else if (mode === "this-week" || mode === "last-week") {
       const dayOfWeek = currentDate.getDay(); // 0 = Sunday … 6 = Saturday
-      const daysSinceMonday = (dayOfWeek + 6) % 7;
       const weekStart = new Date(currentDate);
-      weekStart.setDate(currentDate.getDate() - daysSinceMonday);
+      weekStart.setDate(currentDate.getDate() - dayOfWeek);
       if (mode === "this-week") {
         effectiveDateFrom = localDate(weekStart);
       } else {

@@ -132,7 +132,7 @@ export default function OrdersList() {
   const { data: users } = useAllUsers(true);
 
   const SERVER_DATE_PRESETS = ["today", "yesterday", "this-week", "this-month"];
-  const VALID_ORDER_STATUSES = ["All", ...PRODUCTION_STATUSES, ...DISPATCH_STATUSES];
+  const VALID_ORDER_STATUSES = ["All", "received", ...PRODUCTION_STATUSES, ...DISPATCH_STATUSES];
   const datePreset = dateFilter.preset === "all" ? "all" : dateFilter.preset;
   const customStartDate = dateFilter.startDate ?? "";
   const customEndDate = dateFilter.endDate ?? "";
@@ -161,10 +161,12 @@ export default function OrdersList() {
     }
     if (productionUnitFilter !== "All") params.set("productionUnit", productionUnitFilter);
     if (ownerFilter) params.set("ownerId", ownerFilter);
+    if (statusFilter === "received") params.set("status", "received");
+    if (DISPATCH_STATUSES.includes(statusFilter)) params.set("dispatchStatus", statusFilter);
     params.set("page", String(page));
     params.set("limit", String(PAGE_LIMIT));
     return params;
-  }, [search, datePreset, customStartDate, customEndDate, productionUnitFilter, ownerFilter, dateFilter]);
+  }, [search, datePreset, customStartDate, customEndDate, productionUnitFilter, ownerFilter, statusFilter, dateFilter]);
 
   const {
     data,
@@ -175,7 +177,7 @@ export default function OrdersList() {
     refetch,
     isRefetching,
   } = useInfiniteQuery<{ data: OrderRow[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>({
-    queryKey: ["orders-global-infinite", search, dateFilter.preset, dateFilter.startDate, dateFilter.endDate, productionUnitFilter, ownerFilter],
+    queryKey: ["orders-global-infinite", search, dateFilter.preset, dateFilter.startDate, dateFilter.endDate, productionUnitFilter, ownerFilter, statusFilter],
     queryFn: ({ pageParam = 1 }) =>
       customFetch(`/orders/global?${buildParams(pageParam as number).toString()}`),
     getNextPageParam: (lastPage) => {
@@ -193,7 +195,7 @@ export default function OrdersList() {
   );
 
   const orders = useMemo(() => {
-    if (!statusFilter || statusFilter === "All") return rawOrders;
+    if (!statusFilter || statusFilter === "All" || statusFilter === "received") return rawOrders;
     return rawOrders.filter(o => o.productionStatus === statusFilter || o.dispatchStatus === statusFilter);
   }, [rawOrders, statusFilter]);
 
@@ -311,6 +313,7 @@ export default function OrdersList() {
               <SelectTrigger className="w-44"><SelectValue placeholder="All Statuses" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="All">All Statuses</SelectItem>
+                <SelectItem value="received">Received</SelectItem>
                 {PRODUCTION_STATUSES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                 {DISPATCH_STATUSES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
               </SelectContent>
